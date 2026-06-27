@@ -174,19 +174,46 @@ class LeRobotEpisodeLoader:
             self.tasks_map = {task["task_index"]: task["task"] for task in tasks_data}
 
         # Load modality structure information
-        modality_path = meta_dir / LEROBOT_MODALITY_FILENAME
+        # modality_path = meta_dir / LEROBOT_MODALITY_FILENAME
+        #=================================================================>
+        import os
+        config_base = os.environ.get("ConfigBasePath", None)
+        if config_base is None:
+        # 如果没有设置环境变量，回退到默认的数据集目录
+            raise ValueError("Environment variable 'ConfigBasePath' is not set. Please set it to the base path for dataset configurations.")
+        target_dir = Path(config_base) / self.dataset_path.parent.name
+        modality_path = target_dir / LEROBOT_MODALITY_FILENAME
+        #=================================================================<
         with open(modality_path, "r") as f:
             self.modality_meta = json.load(f)
 
         # Load dataset statistics for normalization
-        stats_path = meta_dir / LEROBOT_STATS_FILE_NAME
+        # stats_path = meta_dir / LEROBOT_STATS_FILE_NAME
+        #=================================================================>
+        stats_path = None
+        if config_base is not None:
+             target_dir = Path(config_base) / self.dataset_path.parent.name / self.dataset_path.name / "meta"
+             potential_path = target_dir / LEROBOT_STATS_FILE_NAME
+             if potential_path.exists():
+                 stats_path = potential_path
+        #=================================================================<
         assert stats_path.exists(), (
             f"{stats_path} does not exist for {self.dataset_path}, please use gr00t/data/stats.py to generate it"
         )
         with open(stats_path, "r") as f:
             self.stats = json.load(f)
 
-        relative_stats_path = meta_dir / LEROBOT_RELATIVE_STATS_FILE_NAME
+        # relative_stats_path = meta_dir / LEROBOT_RELATIVE_STATS_FILE_NAME
+        #=================================================================>
+        relative_stats_path = None
+        if config_base is not None:
+             target_dir = Path(config_base) / self.dataset_path.parent.name / self.dataset_path.name / "meta"
+             potential_path = target_dir / LEROBOT_RELATIVE_STATS_FILE_NAME
+             if potential_path.exists():
+                 relative_stats_path = potential_path
+        if relative_stats_path is None:
+             relative_stats_path = meta_dir / LEROBOT_RELATIVE_STATS_FILE_NAME
+        #=================================================================<
         if relative_stats_path.exists():
             with open(relative_stats_path, "r") as f:
                 self.stats["relative_action"] = json.load(f)

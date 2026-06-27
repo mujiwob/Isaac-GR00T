@@ -28,6 +28,7 @@ Args:
     modality_config_path: Optional path to a .py config file for custom embodiment tags not in the built-in registry.
 """
 
+import os
 import json
 from pathlib import Path
 
@@ -48,42 +49,101 @@ LE_ROBOT_INFO_FILENAME = "meta/info.json"
 LE_ROBOT_STATS_FILENAME = "meta/stats.json"
 LE_ROBOT_REL_STATS_FILENAME = "meta/relative_stats.json"
 
+def get_config_base_path(dataset_path: Path) -> Path:
+    """辅助函数：根据环境变量构建基础路径，避免重复代码并修复路径拼接问题"""
+    config_base = os.environ.get("ConfigBasePath", None)
+    if config_base is None:
+        # 如果没有设置环境变量，回退到默认的数据集目录
+        raise ValueError("Environment variable 'ConfigBasePath' is not set. Please set it to the base path for dataset configurations.")
+    
+    config_base = Path(config_base)
+    target_dir = config_base / dataset_path.parent.name / dataset_path.name
+    
+    # 确保目标父目录存在
+    target_dir.mkdir(parents=True, exist_ok=True)
+    return target_dir
 
 def calculate_dataset_statistics(
     parquet_paths: list[Path], features: list[str] | None = None
 ) -> dict[str, dict[str, float]]:
-    """Calculate the dataset statistics of all columns for a list of parquet files.
-
-    Args:
-        parquet_paths (list[Path]): List of paths to parquet files to process.
-        features (list[str] | None): List of feature names to compute statistics for.
-            If None, computes statistics for all columns in the data.
-
-    Returns:
-        dict[str, DatasetStatisticalValues]: Dictionary mapping feature names to their
-            statistical values (mean, std, min, max, q01, q99).
-    """
-    # Dataset statistics
+    """Calculate the dataset statistics of all columns for a list of parquet files."""
     all_low_dim_data_list = []
-    # Collect all the data
+
     for parquet_path in tqdm(
         sorted(list(parquet_paths)),
         desc="Collecting all parquet files...",
     ):
-        # Load the parquet file
         parquet_data = pd.read_parquet(parquet_path)
-        parquet_data = parquet_data
+        parquet_data["__source_parquet__"] = str(parquet_path)  # 新增：记录来源文件
         all_low_dim_data_list.append(parquet_data)
+
     all_low_dim_data = pd.concat(all_low_dim_data_list, axis=0)
-    # Compute dataset statistics
+
     dataset_statistics = {}
     if features is None:
-        features = list(all_low_dim_data.columns)
+        features = [c for c in all_low_dim_data.columns if c != "__source_parquet__"]
+
     for le_modality in features:
         print(f"Computing statistics for {le_modality}...")
-        np_data = np.vstack(
-            [np.asarray(x, dtype=np.float32) for x in all_low_dim_data[le_modality]]
-        )
+
+        try:
+            np_data = np.vstack(
+                [np.asarray(x, dtype=np.float32) for x in all_low_dim_data[le_modality]]
+            )
+        except Exception as e:
+            print("\n" + "=" * 100)
+            print(f"❌ vstack failed for feature: {le_modality}")
+            print(f"error: {repr(e)}")
+            print(f"total rows: {len(all_low_dim_data)}")
+
+            shape_counter = {}
+            bad_examples = []
+
+            for idx, row in all_low_dim_data.iterrows():
+                try:
+                    x = row[le_modality]
+                    arr = np.asarray(x, dtype=np.float32)
+                    shape = arr.shape
+                    shape_counter[shape] = shape_counter.get(shape, 0) + 1
+                except Exception as ee:
+                    bad_examples.append(
+                        (
+                            idx,
+                            row.get("__source_parquet__", ""),
+                            f"convert failed: {repr(ee)}",
+                            repr(row.get(le_modality, None))[:300],
+                        )
+                    )
+                    continue
+
+            print(f"shape distribution: {shape_counter}")
+
+            # 打印前 20 个样本，方便看来源 parquet 和具体 shape
+            print("\nfirst 20 samples:")
+            for i, (idx, row) in enumerate(all_low_dim_data.head(20).iterrows()):
+                try:
+                    arr = np.asarray(row[le_modality], dtype=np.float32)
+                    print(
+                        f"[{i}] idx={idx} "
+                        f"shape={arr.shape} "
+                        f"parquet={row.get('__source_parquet__', '')} "
+                        f"value={repr(row[le_modality])[:200]}"
+                    )
+                except Exception as ee:
+                    print(
+                        f"[{i}] idx={idx} convert failed: {repr(ee)} "
+                        f"parquet={row.get('__source_parquet__', '')}"
+                    )
+
+            if bad_examples:
+                print("\nbad examples:")
+                for item in bad_examples[:20]:
+                    idx, src, err, value = item
+                    print(f"idx={idx} parquet={src} err={err} value={value}")
+
+            print("=" * 100 + "\n")
+            raise
+
         dataset_statistics[le_modality] = dict(
             mean=np.mean(np_data, axis=0).tolist(),
             std=np.std(np_data, axis=0).tolist(),
@@ -92,11 +152,15 @@ def calculate_dataset_statistics(
             q01=np.quantile(np_data, 0.01, axis=0).tolist(),
             q99=np.quantile(np_data, 0.99, axis=0).tolist(),
         )
+
     return dataset_statistics
 
 
 def check_stats_validity(dataset_path: Path | str, features: list[str]):
-    stats_path = Path(dataset_path) / LE_ROBOT_STATS_FILENAME
+    dataset_path = Path(dataset_path)
+    base_path = get_config_base_path(dataset_path)
+    stats_path = base_path / LE_ROBOT_STATS_FILENAME # meta/stats.json
+    # stats_path = Path(dataset_path) / LE_ROBOT_STATS_FILENAME
     if not stats_path.exists():
         return False
     with open(stats_path, "r") as f:
@@ -114,19 +178,31 @@ def check_stats_validity(dataset_path: Path | str, features: list[str]):
 
 def generate_stats(dataset_path: Path | str):
     dataset_path = Path(dataset_path)
+    # 使用辅助函数获取路径
+    base_path = get_config_base_path(dataset_path)
+    
     print(f"Generating stats for {str(dataset_path)}")
     lowdim_features = []
     with open(dataset_path / LE_ROBOT_INFO_FILENAME, "r") as f:
         le_features = json.load(f)["features"]
     for feature in le_features:
-        if "float" in le_features[feature]["dtype"]:
-            lowdim_features.append(feature)
+        feature_info = le_features[feature]
+        if "float" not in feature_info["dtype"]:
+            continue
+        # 跳过多维数组，例如相机内参/外参矩阵
+        if len(feature_info["shape"]) != 1:
+            continue
+        lowdim_features.append(feature)
     if check_stats_validity(dataset_path, lowdim_features):
         return
 
     parquet_files = list(dataset_path.glob(LE_ROBOT_DATA_FILENAME))
     stats = calculate_dataset_statistics(parquet_files, lowdim_features)
-    stats_path = dataset_path / LE_ROBOT_STATS_FILENAME
+    # stats_path = dataset_path / LE_ROBOT_STATS_FILENAME
+    # 修改写入路径
+    stats_path = base_path / LE_ROBOT_STATS_FILENAME
+    # 确保存储目录 meta 存在
+    stats_path.parent.mkdir(parents=True, exist_ok=True)
     with open(stats_path, "w") as f:
         json.dump(stats, f, indent=4)
 
@@ -235,7 +311,11 @@ def generate_rel_stats(dataset_path: Path | str, embodiment_tag: EmbodimentTag) 
         for key, action_config in zip(action_config.modality_keys, action_config.action_configs)
         if action_config.rep == ActionRepresentation.RELATIVE
     ]
-    stats_path = Path(dataset_path) / LE_ROBOT_REL_STATS_FILENAME
+    # stats_path = Path(dataset_path) / LE_ROBOT_REL_STATS_FILENAME
+    base_path = get_config_base_path(dataset_path)
+    stats_path = base_path / LE_ROBOT_REL_STATS_FILENAME
+    # 确保父目录存在 (meta文件夹)
+    stats_path.parent.mkdir(parents=True, exist_ok=True)
     if stats_path.exists():
         with open(stats_path, "r") as f:
             stats = json.load(f)

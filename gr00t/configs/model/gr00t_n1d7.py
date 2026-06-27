@@ -119,7 +119,7 @@ class Gr00tN1d7Config(PretrainedConfig):
     use_mean_std: bool = False  # Use mean/std normalization instead of min/max
 
     # Multi-embodiment parameters
-    max_num_embodiments: int = 32
+    max_num_embodiments: int = 64
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

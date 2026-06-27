@@ -185,6 +185,8 @@ class Gr00tPolicy(BasePolicy):
                 "state": {k: v[i] for k, v in value["state"].items()},
                 "language": {k: v[i] for k, v in value["language"].items()},
             }
+            if isinstance(value.get("action"), dict):
+                unbatched_value["action"] = {k: v[i] for k, v in value["action"].items()}
             unbatched_obs.append(unbatched_value)
         return unbatched_obs
 
@@ -197,10 +199,11 @@ class Gr00tPolicy(BasePolicy):
         Returns:
             VLAStepData object ready for processor input
         """
+        actions = observation.get("action") or {}
         return VLAStepData(
             images=observation["video"],
             states=observation["state"],
-            actions={},  # No ground truth actions during inference
+            actions=actions,
             text=observation["language"][self.language_key][0],
             embodiment=self.embodiment_tag,
         )
@@ -405,7 +408,10 @@ class Gr00tPolicy(BasePolicy):
 
         # Step 4: Run model inference to predict actions
         with torch.inference_mode():
-            model_pred = self.model.get_action(**collated_inputs)
+            if options is not None:
+                model_pred = self.model.get_action(**collated_inputs, options=options)
+            else:
+                model_pred = self.model.get_action(**collated_inputs)
         normalized_action = model_pred["action_pred"].float()
 
         # Step 5: Decode actions from normalized space back to physical units

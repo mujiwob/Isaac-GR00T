@@ -69,6 +69,42 @@ EMBODIMENT_TAG_TO_PROJECTOR_INDEX = {
     "simpler_env_widowx": 1,
     "libero_sim": 2,
     "new_embodiment": 10,
+    # === 添加自定义机器人（选择未使用的ID: 11, 12, 14-19, 21-23, 25+） ===
+    "QinLongROS2": 11,
+    "QinLongROS1": 12,
+    "Genie1": 14,
+    "GR2": 15,
+    "lejukuafu": 16,
+    "xinghaitu_r1":17,
+    "ZhiYuanA2": 18,
+    "arx_loong": 19,
+    "AstribotS1": 21,
+    "cobotmagic": 22,
+    "fr3" :23,
+    "TIANJI": 28,
+    "DualUR5e": 29,
+    "Dwheel": 30,
+    "agilex_1cam":31,
+    "agilex_3cam": 32,
+    "agilex_mobile": 33,
+    "franka_1cam": 34,
+    "franka_3cam" :35,
+    "franka_4cam": 36,
+    "franka_6cam": 37,
+    "tianyi": 38,
+    "tianyi_mobile":39,
+    "tienkung_dim16": 40,
+    "tienkung_dim26": 41,
+    "ur5": 42,
+    "ur5_dex": 43,
+    "zhengzhou_zhiyuan_G1":44,
+    "sim_libero_franka":45,
+    "sim_robotwin2_aloha_agilex":46,
+    "sim_robotwin2_arx_x5": 47,
+    "sim_robotwin2_franka":48,
+    "sim_robotwin2_piper":49,
+    "sim_robotwin2_ur5":50,
+    
 }
 
 
@@ -152,7 +188,7 @@ class Gr00tN1d7Processor(BaseProcessor):
         random_rotation_angle: int | None = None,
         color_jitter_params: dict[str, float] | None = None,
         formalize_language: bool = True,
-        model_name: str = "nvidia/Cosmos-Reason2-2B",
+        model_name: str = os.getenv("GR00T_BACKBONE_MODEL_NAME", "nvidia/Cosmos-Reason2-2B"),
         model_type: str = "qwen",
         max_state_dim: int = 29,
         max_action_dim: int = 29,
@@ -739,7 +775,7 @@ class Gr00tN1d7Processor(BaseProcessor):
         # Backfill fields that older checkpoints may not have serialized.
         # Without these, __init__ defaults silently apply — correct today but
         # fragile if defaults ever change.
-        processor_kwargs.setdefault("model_name", "nvidia/Cosmos-Reason2-2B")
+        processor_kwargs.setdefault("model_name",  os.getenv("GR00T_BACKBONE_MODEL_NAME", "nvidia/Cosmos-Reason2-2B"))
         processor_kwargs.setdefault("model_type", "qwen")
         processor_kwargs.setdefault("clip_outliers", True)
 

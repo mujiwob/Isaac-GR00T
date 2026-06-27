@@ -121,6 +121,43 @@ class EmbodimentTag(Enum):
     """
     Any new embodiment.
     """
+    # ↓↓↓ 添加你的自定义机器人 ↓↓↓
+    QinLongROS1 = "QinLongROS1"
+    QinLongROS2 = "QinLongROS2"
+    Genie1 = "Genie1"
+    GR2 = "GR2"
+    lejukuafu = "lejukuafu"
+    xinghaitu_r1 = "xinghaitu_r1"
+    ZhiYuanA2 = "ZhiYuanA2"
+    arx_loong = "arx_loong"
+    AstribotS1 = "AstribotS1"
+    cobotmagic = "cobotmagic"
+    fr3 = "fr3"
+    TIANJI = "TIANJI"
+    DualUR5e = "DualUR5e"
+    Dwheel = "Dwheel"
+    zhengzhou_zhiyuan_G1 = "zhengzhou_zhiyuan_G1"
+    # robomind
+    agilex_1cam = "agilex_1cam"
+    agilex_3cam = "agilex_3cam"
+    agilex_mobile = "agilex_mobile"
+    franka_1cam = "franka_1cam"
+    franka_3cam = "franka_3cam"
+    franka_4cam = "franka_4cam"
+    franka_6cam = "franka_6cam"
+    tianyi = "tianyi"
+    tianyi_mobile = "tianyi_mobile"
+    tienkung_dim16 = "tienkung_dim16"
+    tienkung_dim26 = "tienkung_dim26"
+    ur5 = "ur5"
+    ur5_dex = "ur5_dex"
+    # V3 
+    sim_libero_franka = "sim_libero_franka"
+    sim_robotwin2_aloha_agilex = "sim_robotwin2_aloha_agilex"
+    sim_robotwin2_arx_x5 = "sim_robotwin2_arx_x5"
+    sim_robotwin2_franka = "sim_robotwin2_franka"
+    sim_robotwin2_piper = "sim_robotwin2_piper"
+    sim_robotwin2_ur5 = "sim_robotwin2_ur5"
 
     @classmethod
     def resolve(cls, tag: "str | EmbodimentTag") -> "EmbodimentTag":
@@ -199,3 +236,23 @@ FINETUNE_ONLY_TAGS: frozenset[EmbodimentTag] = frozenset(
     }
 )
 """Tags for custom robots (finetuning only, not in any shipped checkpoint)."""
+
+# FINETUNE_ONLY_TAGS: frozenset[EmbodimentTag] = frozenset(
+#     {
+#         EmbodimentTag.NEW_EMBODIMENT,
+#         EmbodimentTag.QINLONGROS2,
+#         EmbodimentTag.QINLONGROS1,
+#         EmbodimentTag.GENIE1,
+#         EmbodimentTag.GR2,
+#         EmbodimentTag.LEJUKUAFU,
+#         EmbodimentTag.XINGHAITU_R1,
+#         EmbodimentTag.ZHIYUANA2,
+#         EmbodimentTag.ARX_LOONG,
+#         EmbodimentTag.ASTRIBOTS1,
+#         EmbodimentTag.COBOTMAGIC,
+#         EmbodimentTag.FR3,
+#         EmbodimentTag.TIANJI,
+#         EmbodimentTag.DUALUR5E,
+#         EmbodimentTag.DWHEEL,
+#     }
+# )

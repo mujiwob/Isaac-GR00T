@@ -32,10 +32,10 @@ class FinetuneConfig:
     base_model_path: str
     """Path to the pretrained base model checkpoint (e.g., Hugging Face model hub or local directory)."""
 
-    dataset_path: str
+    dataset_path: str | None = None
     """Path to the dataset root directory containing trajectory data for fine-tuning."""
 
-    embodiment_tag: str
+    embodiment_tag: str | None = None
     """Embodiment tag (name or value, case-insensitive). See EmbodimentTag for known tags."""
 
     modality_config_path: str | None = None
@@ -45,10 +45,10 @@ class FinetuneConfig:
     """
 
     # --- Model Tuning Flags ---
-    tune_llm: bool = False
+    tune_llm: bool = True
     """If True, fine-tune the language model (LLM) backbone during training."""
 
-    tune_visual: bool = False
+    tune_visual: bool = True
     """If True, fine-tune the visual encoder (e.g., ViT or CNN backbone)."""
 
     tune_projector: bool = True
@@ -105,7 +105,7 @@ class FinetuneConfig:
     dataloader_num_workers: int = 2
     """Number of parallel worker processes used for data loading."""
 
-    learning_rate: float = 1e-4
+    learning_rate: float = 5e-5
     """Initial learning rate for optimizer."""
 
     gradient_accumulation_steps: int = 1

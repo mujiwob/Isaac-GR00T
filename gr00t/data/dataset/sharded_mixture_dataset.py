@@ -27,88 +27,73 @@ def merge_statistics(
     per_dataset_stats: list[dict[str, dict[str, list[float] | np.ndarray]]],
     dataset_sampling_weights: list[float] | np.ndarray,
     is_relative_stats: bool = False,
+    debug_infos: list[str] | None = None,
+    debug_outer_modality: str = "",
+    debug_emb: str = "",
 ) -> dict[str, dict[str, list[float]]]:
-    """
-    Compute overall statistics from per-dataset statistics using weighted averaging.
-
-    This function combines statistics from multiple datasets according to their sampling
-    weights, computing weighted means and variances while preserving min/max/quantile
-    information across all datasets.
-
-    The weighted variance computation uses the formula:
-    Var_combined = Σ(w_i * (σ_i² + μ_i²)) - (Σ(w_i * μ_i))²
-
-    Args:
-        per_dataset_stats: List of per-dataset statistics dictionaries.
-            Each element has structure: {modality: {joint_group: {stat_type: values}}}
-            Example: {"state": {"gripper": {"mean": [0.1, 0.2], "std": [0.5, 0.3]}}}
-        dataset_sampling_weights: Weights for combining dataset statistics.
-            Should sum to 1.0 or will be normalized.
-        is_relative_stats: Whether the statistics are relative (affects merging logic).
-
-    Returns:
-        Combined statistics dictionary with same structure as input, containing
-        weighted averages for mean/std and global min/max/quantiles across datasets.
-    """
-    # Normalize sampling weights to sum to 1
     dataset_sampling_weights = np.array(dataset_sampling_weights)
     normalized_weights = dataset_sampling_weights / dataset_sampling_weights.sum()
 
-    # Initialize overall statistics dict
     overall_stats: dict[str, dict[str, list[float]]] = {}
 
-    # Process each modality (e.g., "state", "action")
     for modality in per_dataset_stats[0]:
-        # Get dimensionality from first dataset (assumed consistent)
         dim = (
             [len(per_dataset_stats[0][modality]["mean"])]
             if not is_relative_stats
             else np.array(per_dataset_stats[0][modality]["mean"]).shape
         )
 
-        # Initialize accumulators for weighted mean and variance computation
         weighted_means = np.zeros(dim)
         weighted_squares = np.zeros(dim)
 
-        # Collect min/max/quantiles from all datasets for global computation
         min_list = []
         max_list = []
         q01_list = []
         q99_list = []
 
-        # Accumulate weighted statistics across datasets
         for dataset_idx, dataset_stats in enumerate(per_dataset_stats):
             w_i = normalized_weights[dataset_idx]
             stats = dataset_stats[modality]
             means = np.array(stats["mean"])
             stds = np.array(stats["std"])
 
-            # Update weighted sums for mean and variance calculation
-            weighted_means += w_i * means
-            weighted_squares += w_i * (stds**2 + means**2)
+            try:
+                weighted_means += w_i * means
+                weighted_squares += w_i * (stds**2 + means**2)
+            except Exception as e:
+                info = debug_infos[dataset_idx] if debug_infos is not None else f"dataset_idx={dataset_idx}"
 
-            # Collect extremes and quantiles for global computation
+                raise ValueError(
+                    "\n[merge_statistics shape mismatch]\n"
+                    f"embodiment_tag = {debug_emb}\n"
+                    f"outer_modality = {debug_outer_modality}\n"
+                    f"inner_modality = {modality}\n"
+                    f"dataset_idx = {dataset_idx}\n"
+                    f"dataset_info = {info}\n"
+                    f"expected_dim = {dim}\n"
+                    f"mean.shape = {means.shape}\n"
+                    f"std.shape = {stds.shape}\n"
+                    f"mean = {means}\n"
+                    f"std = {stds}\n"
+                ) from e
+
             min_list.append(stats["min"])
             max_list.append(stats["max"])
             q01_list.append(stats["q01"])
             q99_list.append(stats["q99"])
 
-        # Compute final combined statistics
         overall_mean = weighted_means.tolist()
         overall_variance = weighted_squares - weighted_means**2
         overall_std = np.sqrt(overall_variance).tolist()
 
-        # Global min/max across all datasets
         overall_min = np.min(np.array(min_list), axis=0).tolist()
         overall_max = np.max(np.array(max_list), axis=0).tolist()
 
-        # Global quantiles (conservative bounds across datasets)
         q01_array = np.array(q01_list)
         q99_array = np.array(q99_list)
         weighted_q01 = np.min(q01_array, axis=0).tolist()
         weighted_q99 = np.max(q99_array, axis=0).tolist()
 
-        # Store combined statistics for this modality
         overall_stats[modality] = {
             "min": overall_min,
             "max": overall_max,
@@ -215,17 +200,24 @@ class ShardedMixtureDataset(IterableDataset):
         # Group datasets and weights by embodiment
         all_stats_by_emb: dict[str, list] = {}
         weights_by_emb: dict[str, list[float]] = {}
+        debug_infos_by_emb: dict[str, list[str]] = {}
         for ds, w in zip(self.datasets, self.weights):
             emb = getattr(ds, "embodiment_tag", None)
             if emb is None:
                 continue
             emb = emb.value
+        
             if emb not in all_stats_by_emb:
                 all_stats_by_emb[emb] = []
                 weights_by_emb[emb] = []
+                debug_infos_by_emb[emb] = []
+        
             stats = ds.get_dataset_statistics()  # type: ignore
             all_stats_by_emb[emb].append(stats)
             weights_by_emb[emb].append(w)
+        
+            dataset_path = getattr(ds, "dataset_path", "UNKNOWN_PATH")
+            debug_infos_by_emb[emb].append(f"path={dataset_path}, weight={w}")
 
         # Merge statistics within each embodiment group
         stats_by_emb = {}
@@ -235,11 +227,13 @@ class ShardedMixtureDataset(IterableDataset):
                 if modality in stats[0]:
                     modality_stats = [s[modality] for s in stats]
                     stats_by_emb[emb][modality] = merge_statistics(
-                        per_dataset_stats=modality_stats,
-                        dataset_sampling_weights=weights_by_emb[emb],
-                        is_relative_stats=(modality == "relative_action"),
-                    )
-
+                                        per_dataset_stats=modality_stats,
+                                        dataset_sampling_weights=weights_by_emb[emb],
+                                        is_relative_stats=(modality == "relative_action"),
+                                        debug_infos=debug_infos_by_emb[emb],
+                                        debug_outer_modality=modality,
+                                        debug_emb=emb,
+                                    )
         # Configure processor and datasets with merged statistics
         self.global_stats = stats_by_emb
         self.processor.set_statistics(

@@ -16,7 +16,7 @@
 import json
 import logging
 from pathlib import Path
-
+from torch import nn
 import numpy as np
 import torch
 from transformers import AutoModel, AutoProcessor
@@ -30,7 +30,40 @@ from gr00t.model.gr00t_n1d7.gr00t_n1d7 import Gr00tN1d7
 from gr00t.model.gr00t_n1d7.processing_gr00t_n1d7 import Gr00tN1d7Processor
 from gr00t.model.registry import register_model
 
+# 额外添加
+def _expand_category_linear(linear, target_num_categories: int):
+    old_num = linear.num_categories
+    if old_num >= target_num_categories:
+        return
 
+    old_W = linear.W.data
+    old_b = linear.b.data
+
+    new_W = old_W.new_empty(target_num_categories, old_W.shape[1], old_W.shape[2])
+    new_b = old_b.new_empty(target_num_categories, old_b.shape[1])
+
+    new_W[:old_num].copy_(old_W)
+    new_b[:old_num].copy_(old_b)
+
+    # 新槽用旧槽均值热启动，避免纯随机导致 loss 飞
+    new_W[old_num:].copy_(old_W.mean(dim=0, keepdim=True).expand(target_num_categories - old_num, -1, -1))
+    new_b[old_num:].copy_(old_b.mean(dim=0, keepdim=True).expand(target_num_categories - old_num, -1))
+
+    linear.num_categories = target_num_categories
+    linear.W = nn.Parameter(new_W)
+    linear.b = nn.Parameter(new_b)
+
+    logging.info(f"Expanded CategorySpecificLinear: {old_num} -> {target_num_categories}")
+
+
+def expand_embodiment_slots(model, target_num_categories: int):
+    for name, m in model.named_modules():
+        if hasattr(m, "num_categories") and hasattr(m, "W") and hasattr(m, "b"):
+            logging.info(f"Expanding {name}: {m.num_categories} -> {target_num_categories}")
+            _expand_category_linear(m, target_num_categories)
+
+    model.config.max_num_embodiments = target_num_categories
+    
 # Convert tensors to lists for JSON serialization
 def convert_tensors_to_lists(obj):
     """Recursively convert tensors to lists in nested dictionaries/lists."""
@@ -93,6 +126,9 @@ class Gr00tN1d7Pipeline(ModelPipeline):
                 output_loading_info=True,
                 **self.transformers_loading_kwargs,
             )
+            # 自定义添加================================================
+            target_num_embodiments = self.config.model.max_num_embodiments
+            expand_embodiment_slots(model, target_num_embodiments)
 
             missing_keys = loading_info.get("missing_keys", [])
             mask_token_missing = any("mask_token" in key for key in missing_keys)

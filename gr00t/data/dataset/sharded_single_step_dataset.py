@@ -206,10 +206,17 @@ class ShardedSingleStepDataset(ShardedDataset):
             for i in range(num_splits):
                 split_step_indices = step_indices[i::num_splits]
                 # Assign to shard with minimum current length (greedy balancing)
+                if len(split_step_indices) == 0:
+                    continue  # 新增：跳过空split，避免无效分配
                 shard_index = np.argmin(shard_lengths)
                 sharded_episodes[shard_index].append((ep_idx, split_step_indices))
                 shard_lengths[shard_index] += len(split_step_indices)
 
+        # 新增：过滤空shard（最小侵入修复）
+        non_empty_mask = shard_lengths > 0
+        sharded_episodes = [s for s, keep in zip(sharded_episodes, non_empty_mask) if keep]
+        shard_lengths = shard_lengths[non_empty_mask]
+        num_shards = len(shard_lengths)
         # Validate shard creation
         assert all(shard_lengths[i] > 0 for i in range(num_shards)), (
             "All shards must have length greater than 0"

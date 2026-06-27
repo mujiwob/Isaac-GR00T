@@ -20,13 +20,15 @@ import logging
 import os
 from pathlib import Path
 import warnings
+from datetime import timedelta
+from accelerate.utils import InitProcessGroupKwargs
 
 from omegaconf import OmegaConf
 import torch
 import torch.distributed as dist
 from transformers import TrainingArguments, set_seed
 import wandb
-
+import deepspeed
 from gr00t.configs.base_config import Config
 
 # Use custom trainer that profiles data loading & forward times
@@ -121,10 +123,29 @@ def run(config: Config):
     if dist.is_initialized():
         global_rank = dist.get_rank()
     elif "WORLD_SIZE" in os.environ and int(os.environ["WORLD_SIZE"]) > 1:
-        dist.init_process_group(backend="nccl")
+        # dist.init_process_group(backend="nccl")
         # only meaningful for torchrun, for ray it is always 0
         local_rank = int(os.environ["LOCAL_RANK"])
         torch.cuda.set_device(local_rank)
+        
+        dist_timeout = timedelta(seconds=int(os.environ.get("DIST_TIMEOUT_SECONDS", "3600")))
+        if not dist.is_initialized():
+            deepspeed.init_distributed(
+                dist_backend="nccl",
+                timeout=dist_timeout,
+            )
+    
+        # 强制 DeepSpeed 后续 new_group 也带 timeout
+        if not hasattr(dist, "_orig_new_group"):
+            dist._orig_new_group = dist.new_group
+        
+            def _new_group_with_timeout(*args, **kwargs):
+                if kwargs.get("timeout", None) is None:
+                    kwargs["timeout"] = dist_timeout
+                return dist._orig_new_group(*args, **kwargs)
+        
+            dist.new_group = _new_group_with_timeout
+        
         global_rank = dist.get_rank()
     else:
         local_rank = 0
